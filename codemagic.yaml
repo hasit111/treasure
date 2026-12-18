@@ -1,32 +1,32 @@
 workflows:
-  ios-workflow:
-    name: iOS Build
-    max_build_duration: 60
+  briarvale-check:
+    name: Briarvale iOS check
     instance_type: mac_mini_m2
-
     environment:
       xcode: latest
-      cocoapods: default
-      vars:
-        XCODE_SCHEME: "YourAppName"
-
+      node: "22"
+    triggering:
+      events:
+        - push
+      cancel_previous_builds: true
     scripts:
-      - name: Install dependencies
+      - &game_tests
+        name: Validate the campaign and game scripts
         script: |
-          if [ -f "Podfile" ]; then
-            pod install
-          fi
-
-      - name: Build iOS app
+          set -eu
+          for file in Game/*.js; do node --check "$file"; done
+          node Tests/levels.cjs
+          plutil -lint PrivacyInfo.xcprivacy
+      - name: Compile and verify bundled game
         script: |
-          xcodebuild \
-            -scheme "$XCODE_SCHEME" \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            build
-
+          set -eo pipefail
+          xcodebuild -project Briarvale.xcodeproj -scheme Briarvale -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+          app=build/Build/Products/Release-iphoneos/Briarvale.app
+          test -s "$app/Briarvale"
+          test -s "$app/PrivacyInfo.xcprivacy"
+          diff -qr Game "$app/Game"
     artifacts:
-      - build/Build/Products/Release-iphoneos/*.app
-      - /tmp/xcodebuild_logs/*.log
+      - build.log
+      - build/Build/Products/Release-iphoneos/Briarvale.app
